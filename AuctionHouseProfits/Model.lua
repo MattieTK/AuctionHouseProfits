@@ -805,3 +805,30 @@ function M.LedgerSum(days, from, to)
     out.profit, out.snipe, out.sales = M.LedgerProfit(out)
     return out
 end
+
+-- Buying a lot from a vendor at once. The game sells in lots of `per` units
+-- (1 for thread; arrows come 200 to a lot) and up to `most` units a purchase,
+-- so 200 thread is ten purchases of 20. want: units asked for (rounded up to
+-- whole lots); price: copper a lot; stock: lots left (nil or negative =
+-- unlimited); room: units your bags can take (nil = unknown).
+-- Returns { units, lots, cost, calls = { units per purchase... }, short }
+-- where short says what cut it below what you asked for ("stock", "bags",
+-- "gold"), or nil plus that reason when not even one lot can be bought.
+function M.VendorBuyPlan(want, per, most, price, stock, money, room)
+    per = M.Number(per) and per >= 1 and floor(per) or 1
+    if not M.Number(want) or want < 1 or not M.Number(price) or price <= 0 then return nil end
+    local lots, short = math.ceil(want / per), nil
+    local function cap(n, why) if n < lots then lots, short = max(0, n), why end end
+    if M.Number(stock) and stock >= 0 then cap(floor(stock), "stock") end
+    if M.Number(room) then cap(floor(room / per), "bags") end
+    if M.Number(money) then cap(floor(money / price), "gold") end
+    if lots < 1 then return nil, short end
+    local chunk = max(1, floor((M.Number(most) and most or per) / per)) -- lots a purchase
+    local calls, left = {}, lots
+    while left > 0 do
+        local n = min(chunk, left)
+        calls[#calls + 1] = n * per
+        left = left - n
+    end
+    return { units = lots * per, lots = lots, cost = lots * price, calls = calls, short = short }
+end

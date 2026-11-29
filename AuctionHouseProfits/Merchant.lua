@@ -125,3 +125,142 @@ function R:OnMoney()
         end
     end
 end
+
+---------------------------------------------------------------------------
+-- Buying more than a stack at once (200 thread is ten purchases of 20).
+-- One purchase at a time: the next goes once the money for the last one has
+-- left, so the vendor never gets more than one request ahead. Stops on any
+-- error the game shows meanwhile (bags full, not enough money), if the
+-- merchant closes, or if a purchase gets no answer.
+---------------------------------------------------------------------------
+R.BUY_TIMEOUT, R.BUY_GAP = 3, 0.1
+R.after = function() end -- Core wires the timer scope
+R.onChange, R.onEnd = nil, nil
+
+local function clock() return GetTime and GetTime() or 0 end
+local function changed() if R.onChange then R.onChange() end end
+
+-- Units of an item your bags can still take: empty slots in bags that can
+-- hold it, plus the room left on stacks you already have. nil if unknown.
+function R:Room(id)
+    local info = itemInfo(id)
+    if not info or not M.Number(info.maxStack) or info.maxStack < 1 then return nil end
+    if not C_Container or not C_Container.GetContainerNumFreeSlots or not C_Container.GetContainerNumSlots then return nil end
+    local stack, family = info.maxStack, GetItemFamily and GetItemFamily(id) or 0
+    local room = 0
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        local free, bagType = C_Container.GetContainerNumFreeSlots(bag)
+        local fits = not M.Number(bagType) or bagType == 0
+            or (M.Number(family) and bit and bit.band and bit.band(family, bagType) ~= 0)
+        if M.Number(free) and free > 0 and fits then room = room + free * stack end
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local it = C_Container.GetContainerItemInfo(bag, slot)
+            if it and it.itemID == id and M.Number(it.stackCount) and it.stackCount < stack then
+                room = room + stack - it.stackCount
+            end
+        end
+    end
+    return room
+end
+
+-- What the merchant's item at `index` sells as: nil and why if it can't be
+-- bought in bulk here (things that cost items or tokens keep Blizzard's box).
+function R:Offer(index)
+    local info, id = merchantItem(index), itemIDAt(index)
+    if not info or not id then return nil, "That item isn't for sale here." end
+    if info.hasExtendedCost then return nil, "Only items sold for gold." end
+    if not readable(info.price) or not M.Number(info.price) or info.price <= 0 then return nil, "Only items sold for gold." end
+    local per = M.Number(info.stackCount) and info.stackCount > 0 and info.stackCount or 1
+    local most = GetMerchantItemMaxStack and GetMerchantItemMaxStack(index)
+    local static = itemInfo(id)
+    local stack = static and M.Number(static.maxStack) and static.maxStack or nil
+    if not M.Number(most) or most < per then most = math.max(per, stack or per) end
+    local stock = M.Number(info.numAvailable) and info.numAvailable >= 0 and info.numAvailable or nil
+    return { index = index, id = id, name = info.name or (static and static.name), icon = info.texture or (static and static.icon),
+        link = GetMerchantItemLink and GetMerchantItemLink(index), per = per, most = most, price = info.price,
+        stock = stock, stack = stack }
+end
+
+-- What buying `want` units of the item at `index` would come to.
+function R:Plan(index, want)
+    local o, why = self:Offer(index)
+    if not o then return nil, why end
+    local plan, short = M.VendorBuyPlan(want, o.per, o.most, o.price, o.stock, money(), self:Room(o.id))
+    if not plan then
+        if short == "gold" then return nil, "Not enough gold.", o end
+        if short == "bags" then return nil, "No room in your bags.", o end
+        if short == "stock" then return nil, "Sold out.", o end
+        return nil, "Type how many to buy.", o
+    end
+    return plan, nil, o
+end
+
+function R:IsBuying() return self.buying ~= nil end
+
+function R:BuyMany(index, want)
+    if self.buying then return false, "Already buying." end
+    local plan, why, o = self:Plan(index, want)
+    if not plan then return false, why end
+    self.buying = { index = index, id = o.id, name = o.name, calls = plan.calls, step = 1, units = plan.units,
+        asked = want, cost = plan.cost, short = plan.short, bought = 0, spent = 0 }
+    self.last = nil
+    self:BuyStep()
+    return true
+end
+
+function R:EndBuy(why)
+    local b = self.buying
+    if not b then return end
+    self.buying = nil
+    b.why = why
+    self.last = b
+    if self.onEnd then self.onEnd(b) end
+    changed()
+end
+
+function R:BuyStep()
+    local b = self.buying
+    if not b then return end
+    local units = b.calls[b.step]
+    if not units then return self:EndBuy() end
+    if itemIDAt(b.index) ~= b.id then return self:EndBuy("The merchant's list changed.") end
+    local info = merchantItem(b.index)
+    if info and M.Number(info.numAvailable) and info.numAvailable == 0 then return self:EndBuy("Sold out.") end
+    b.before, b.waiting, b.sent = money(), units, clock()
+    changed()
+    BuyMerchantItem(b.index, units)
+    self.after(self.BUY_TIMEOUT, "merchant-buy-timeout", function()
+        if self.buying == b and b.waiting then self:EndBuy("The vendor didn't answer.") end
+    end)
+end
+
+-- PLAYER_MONEY: the purchase in flight went through.
+function R:BuyAnswered()
+    local b = self.buying
+    if not b or not b.waiting then return end
+    local now = money()
+    if not now or not b.before or now >= b.before then return end
+    b.bought, b.spent = b.bought + b.waiting, b.spent + (b.before - now)
+    b.waiting, b.step = nil, b.step + 1
+    if b.stop then return self:EndBuy("Stopped.") end
+    changed()
+    self.after(self.BUY_GAP, "merchant-buy-step", function() if self.buying == b then self:BuyStep() end end)
+end
+
+-- UI_ERROR_MESSAGE while a purchase is in flight: the game refused it.
+function R:BuyRefused(message)
+    local b = self.buying
+    if not b or not b.waiting then return end
+    self:EndBuy(type(message) == "string" and readable(message) and message ~= "" and message or "The vendor refused.")
+end
+
+-- Stop after the purchase in flight (if any) is answered.
+function R:StopBuying()
+    local b = self.buying
+    if not b then return end
+    if b.waiting then b.stop = true; changed() else self:EndBuy("Stopped.") end
+end
+
+function R:MerchantClosed()
+    if self.buying then self:EndBuy("The merchant closed.") end
+end

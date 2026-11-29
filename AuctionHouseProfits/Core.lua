@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 local M, D, P, R, U, T = ns.Model, ns.Data, ns.Prices, ns.Merchant, ns.UI, ns.AuctionTab
-local S, B, N, SP = ns.Post, ns.AuctionsBar, ns.Snipe, ns.SnipePanel
-local VERSION = "0.5.0"
+local S, B, N, SP, MB = ns.Post, ns.AuctionsBar, ns.Snipe, ns.SnipePanel, ns.MerchantBuy
+local VERSION = "0.5.1"
 
 -- WoW Forever only (interface 16001). Other clients have different AH rules.
 local interface = select(4, GetBuildInfo())
@@ -118,8 +118,18 @@ app:OnReady(function()
         if id and not S:IsBusy() and P.ahOpen then core:After(0.5, "rescan", function() P:Scan(id) end) end
     end)
     required(core:Event("MERCHANT_SHOW", onMerchantShow))
+    R.after = function(delay, key, fn) core:After(delay, key, fn) end
+    R.onChange = function() MB:Refresh() end
+    R.onEnd = function(b) MB:Finished(b) end
+    MB:Attach(app, core)
+    required(core:Event("MERCHANT_CLOSED", function() R:MerchantClosed() end))
+    required(core:Event("UI_ERROR_MESSAGE", function(...)
+        local message = select(select("#", ...), ...) -- (type, message), or just the message on older clients
+        R:BuyRefused(message)
+    end))
     required(core:Event("GET_ITEM_INFO_RECEIVED", onItemInfo))
     required(core:Event("BAG_UPDATE_DELAYED", function()
+        MB:Refresh() -- room in your bags
         if not (U:IsShown() or (B.bar and B.bar:IsShown())) then return end
         -- Bags decide which items the Bags and All lists show; the vendor
         -- lists only need the selected item's bag count redrawn.
@@ -133,6 +143,8 @@ app:OnReady(function()
     end
     required(core:Event("PLAYER_MONEY", function()
         if R:OnMoney() then publish() end
+        R:BuyAnswered()
+        MB:Refresh()
     end))
     if type(BuyMerchantItem) == "function" then
         local ok = core:PostHook("BuyMerchantItem", function(index, quantity) R:OnBuy(index, quantity, time()) end)

@@ -38,6 +38,7 @@ function ns.ConfigureSettings(app)
             scanFreshMinutes = { type = "integer", default = 120, min = 5, max = 1440, label = "AH scans count as fresh for (minutes)" },
             autoScan = { type = "boolean", default = true, label = "Scan the AH when I select an item" },
             recordMerchants = { type = "boolean", default = true, label = "Record vendor prices when I visit merchants" },
+            merchantBuyMany = { type = "boolean", default = true, label = "Shift-click at a merchant to buy any amount" },
             openOnProfitsTab = { type = "boolean", default = false, label = "Open the auction house on the Profits tab" },
             theme = { type = "enum", default = "forever", values = { "forever", "modern" }, label = "Theme" },
             snipeMinProfit = { type = "integer", default = 100, min = 0, max = 100000000, label = "Sniper minimum profit (copper)" },
@@ -167,6 +168,10 @@ function ns.ConfigureOptions(app, SND)
                     { type = "number", key = "scanFreshMinutes", label = "AH scans count as fresh for (minutes)" },
                     { type = "checkbox", key = "autoScan", label = "Scan the AH when I select an item" },
                     { type = "checkbox", key = "recordMerchants", label = "Record vendor prices when I visit merchants" },
+                } },
+                { title = "Merchants", controls = {
+                    { type = "checkbox", key = "merchantBuyMany", label = "Shift-click at a merchant to buy any amount",
+                      hint = "Instead of the game's box, which stops at one stack. Type 200 and it buys 200, a stack at a time." },
                 } },
                 { title = "Window", controls = {
                     { type = "checkbox", key = "openOnProfitsTab", label = "Open the auction house on the Profits tab" },

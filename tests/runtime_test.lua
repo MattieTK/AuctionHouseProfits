@@ -104,7 +104,25 @@ local cvars = { auctionHouseDurationDropdown = "1" }
 function GetCVar(key) return cvars[key] end
 local wallet = 100000
 function GetMoney() return wallet end
-function BuyMerchantItem() end
+local merchantBuys = {}
+function BuyMerchantItem(index, qty) merchantBuys[#merchantBuys + 1] = { index, qty } end
+function GetMerchantItemMaxStack() return 20 end
+local freeSlots = 20
+C_Container.GetContainerNumFreeSlots = function(bag) return bag == 0 and freeSlots or 0, 0 end
+-- Blizzard's merchant window and its one-stack box (shift-click).
+MerchantFrame = CreateFrame("Frame")
+MerchantFrame.selectedTab = 1
+StackSplitFrame = CreateFrame("Frame")
+StackSplitFrame:Hide()
+function StackSplitFrame:OpenStackSplitFrame(maxStack, owner) self.owner = owner; self:Show() end
+local function itemButton(name, id)
+    local b = CreateFrame("Button")
+    function b:GetName() return name end
+    function b:GetID() return id end
+    return b
+end
+local merchantButtons = { itemButton("MerchantItem1ItemButton", 1), itemButton("MerchantItem3ItemButton", 3) }
+local bagButton = itemButton("ContainerFrame1Item1", 1)
 function IsShiftKeyDown() return false end
 StaticPopupDialogs = {}
 local popups = {}
@@ -210,6 +228,101 @@ test("buying from a merchant records what you paid, once the money leaves", func
     BuyMerchantItem(3) -- Runecloth, but the purchase fails: no money moves
     W.event("PLAYER_MONEY"); settle()
     assert(ns.Data:PaidUnit(14047) == nil)
+end)
+
+test("shift-click at a merchant buys any amount, a stack at a time", function()
+    local V, R = ns.MerchantBuy, ns.Merchant
+    local chat = DEFAULT_CHAT_FRAME.lines
+    local function shiftClick(button) StackSplitFrame:OpenStackSplitFrame(20, button, "BOTTOMLEFT", "TOPLEFT", 1) end
+    local function enter(n) V.box:SetText(tostring(n)); V.box.scripts.OnTextChanged(V.box) end
+    local function answer(units) wallet = wallet - units * 7; W.event("PLAYER_MONEY"); settle() end
+    merchantBuys = {}
+    shiftClick(merchantButtons[1])
+    assert(V.frame:IsShown() and not StackSplitFrame:IsShown(), "ours instead of the one-stack box")
+    assert(V.box:GetText() == "20" and V.name:GetText() == "Coarse Thread", "a stack to start")
+    enter(200)
+    assert(V.summary:GetText():find("200 for C1400", 1, true) and V.summary:GetText():find("(10 purchases)", 1, true),
+        V.summary:GetText())
+    assert(V.buyButton:GetText() == "Buy 200" and V.buyButton:IsEnabled())
+    local before = wallet
+    V.box.scripts.OnEnterPressed(V.box)
+    assert(#merchantBuys == 1 and merchantBuys[1][1] == 1 and merchantBuys[1][2] == 20, "one purchase at a time")
+    assert(V.buyButton:GetText() == "Stop" and V.summary:GetText():find("Buying 0 of 200", 1, true))
+    settle()
+    assert(#merchantBuys == 1, "the next waits for the money to leave")
+    for i = 1, 10 do answer(20); assert(#merchantBuys == math.min(10, i + 1), "purchase " .. i) end
+    assert(not R:IsBuying() and before - wallet == 1400)
+    assert(chat[#chat]:find("Bought 200 Coarse Thread for C1400.", 1, true), chat[#chat])
+    assert(not V.frame:IsShown(), "closes when it's all bought")
+    assert(ns.Data:PaidUnit(2320) == 7, "each purchase recorded")
+
+    -- Bags fill up part way: stop, and say how far it got.
+    merchantBuys = {}
+    shiftClick(merchantButtons[1])
+    assert(V.box:GetText() == "200", "remembers the last amount")
+    enter(100); V.buyButton.scripts.OnClick(V.buyButton)
+    answer(20)
+    W.event("UI_ERROR_MESSAGE", 3, "Inventory is full."); settle()
+    assert(not R:IsBuying() and #merchantBuys == 2)
+    assert(chat[#chat]:find("Bought 20 Coarse Thread for C140 of 100: Inventory is full.", 1, true), chat[#chat])
+    assert(V.frame:IsShown() and V.summary:GetText():find("Bought 20 of 100: Inventory is full.", 1, true))
+    answer(0) -- a late money event does nothing
+
+    -- Your bags and gold cap it.
+    freeSlots = 3
+    enter(100)
+    assert(V.buyButton:GetText() == "Buy 60" and V.summary:GetText():find("Only 60: all your bags take.", 1, true),
+        V.summary:GetText())
+    local saved = wallet
+    wallet = 7 * 25 + 3
+    V.most.scripts.OnClick(V.most)
+    assert(V.box:GetText() == "25" and V.buyButton:GetText() == "Buy 25", "Max: all you can afford")
+    enter(30)
+    assert(V.summary:GetText():find("Only 25: all you can afford.", 1, true), V.summary:GetText())
+    wallet = 5; enter(10)
+    assert(V.summary:GetText():find("Not enough gold.", 1, true) and not V.buyButton:IsEnabled())
+    wallet, freeSlots = saved, 20
+
+    -- Stop: the purchase in flight finishes, then nothing more.
+    merchantBuys = {}
+    enter(100); V.buyButton.scripts.OnClick(V.buyButton)
+    V.buyButton.scripts.OnClick(V.buyButton)
+    assert(R:IsBuying() and V.summary:GetText():find("stopping", 1, true))
+    answer(20)
+    assert(not R:IsBuying() and #merchantBuys == 1 and chat[#chat]:find("of 100: Stopped.", 1, true), chat[#chat])
+
+    -- No answer, or the merchant closes: stop.
+    merchantBuys = {}
+    V.buyButton.scripts.OnClick(V.buyButton)
+    for _ = 1, 7 do settle() end
+    assert(not R:IsBuying() and chat[#chat]:find("Bought nothing: The vendor didn't answer.", 1, true), chat[#chat])
+    V.buyButton.scripts.OnClick(V.buyButton)
+    answer(20)
+    W.event("MERCHANT_CLOSED"); settle()
+    assert(not R:IsBuying() and #merchantBuys == 3 and chat[#chat]:find("The merchant closed.", 1, true), chat[#chat])
+    V:Close()
+
+    -- Limited stock: Runecloth has 5.
+    shiftClick(merchantButtons[2])
+    enter(20)
+    assert(V.buyButton:GetText() == "Buy 5" and V.summary:GetText():find("all in stock", 1, true), V.summary:GetText())
+    V:Close()
+
+    -- Not ours: bag items, items that cost tokens, or with the option off.
+    shiftClick(bagButton)
+    assert(not V.frame:IsShown() and StackSplitFrame:IsShown(), "bags keep the game's box")
+    StackSplitFrame:Hide()
+    MERCHANT[1].info.hasExtendedCost = true
+    shiftClick(merchantButtons[1])
+    assert(not V.frame:IsShown() and StackSplitFrame:IsShown(), "token items keep the game's box")
+    MERCHANT[1].info.hasExtendedCost = false
+    StackSplitFrame:Hide()
+    assert(ns.App:Set("merchantBuyMany", false))
+    shiftClick(merchantButtons[1])
+    assert(not V.frame:IsShown() and StackSplitFrame:IsShown(), "option off")
+    assert(ns.App:Set("merchantBuyMany", true))
+    StackSplitFrame:Hide()
+    assert(#W.errors == 0, W.errors[1])
 end)
 
 test("targeting or mousing over a vendor refreshes your standing with them", function()

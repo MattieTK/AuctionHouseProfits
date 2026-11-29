@@ -57,6 +57,15 @@ The add-on keeps a running total of what it has made you, by day and for good, s
 
 The sniper panel shows today and the total, and the Profits tab shows the total. Hover either for today, the last 7 and 30 days, all time, where it came from and the last week day by day. `/ahp made` prints the same to chat.
 
+## Buying more than a stack from a merchant
+
+Shift-click an item at a merchant and, instead of the game's box that stops at one stack, you get one that takes any amount. Type 200 Fine Thread and press Enter or **Buy 200**.
+
+- It starts at one stack; **+ stack** adds another and **Max** fills in all you can afford, your bags can take and the merchant has. It remembers the last amount for each item.
+- It shows the total before you buy, and says if your gold, your bags or the merchant's stock cut it short.
+- It buys one stack at a time, sending the next once the money for the last has gone. It stops if the game shows an error (bags full, not enough money), if the merchant closes, or if a purchase gets no answer. The chat says what it bought. Press **Stop** to stop after the stack being bought.
+- Items sold for tokens or other items keep the game's box. Turn this off under **Options → Prices → Merchants**.
+
 ## How it learns prices
 
 - **Vendor prices:** open any merchant and the add-on records what they charge and your standing with them. Turn this off in Options. Goods sold by many vendors keep every vendor. Costs use the one that's cheapest at your standing, which normally means the vendor you're on the best terms with. Hover **Your cost** to see them all.

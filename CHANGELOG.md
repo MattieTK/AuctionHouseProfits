@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- **Buy more than a stack from a merchant.** Shift-click an item at a merchant and type any amount, such as 200 Fine Thread: it buys a stack at a time until it has them all. The box shows the total first, **Max** fills in all you can afford, your bags take and the merchant has, and the chat says what it bought. It stops if your bags fill up, the merchant closes or the game refuses a purchase. Items sold for tokens keep the game's box. Turn it off under Options → Prices → Merchants.
+
 ## 0.5.0
 
 Built for hunting one trade good under your price.
