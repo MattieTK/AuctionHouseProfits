@@ -51,6 +51,10 @@ Uploads need `## X-Curse-Project-ID` in the TOC and the `CF_API_TOKEN` repositor
 GitHub Release still publishes and the workflow warns that CurseForge was skipped. After fixing
 it, re-run **Release addon** with the same tag.
 
+Each upload lists [Vendor Bulk Buy](https://github.com/MattieTK/VendorBulkBuy) (CurseForge project 1898134)
+as a required dependency, so the CurseForge app installs both. It isn't in the TOC, because this add-on loads
+and works without it. Don't tag 0.6.0 until that project is approved on CurseForge.
+
 A `curseforge-upload-pending.json` asset on a GitHub Release means an upload started but wasn't
 confirmed. Check the project's files on CurseForge before deleting that asset and retrying. This
 stops a re-run from uploading the same version twice. The upload API only confirms CurseForge
