@@ -59,12 +59,7 @@ The sniper panel shows today and the total, and the Profits tab shows the total.
 
 ## Buying more than a stack from a merchant
 
-Shift-click an item at a merchant and, instead of the game's box that stops at one stack, you get one that takes any amount. Type 200 Fine Thread and press Enter or **Buy 200**.
-
-- It starts at one stack; **+ stack** adds another and **Max** fills in all you can afford, your bags can take and the merchant has. It remembers the last amount for each item.
-- It shows the total before you buy, and says if your gold, your bags or the merchant's stock cut it short.
-- It buys one stack at a time, sending the next once the money for the last has gone. It stops if the game shows an error (bags full, not enough money), if the merchant closes, or if a purchase gets no answer. The chat says what it bought. Press **Stop** to stop after the stack being bought.
-- Items sold for tokens or other items keep the game's box. Turn this off under **Options → Prices → Merchants**.
+That's a separate add-on now, **[Vendor Bulk Buy](https://www.curseforge.com/wow/addons/vendor-bulk-buyer)**. The CurseForge app installs it with this one; if you install by hand, get it separately. Auction House Profits works without it, so you can turn it off in the AddOns list. What you buy with it still counts as what you paid.
 
 ## How it learns prices
 

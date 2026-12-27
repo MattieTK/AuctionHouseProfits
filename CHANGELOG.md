@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- **Buying more than a stack from a merchant has moved to its own add-on, [Vendor Bulk Buy](https://www.curseforge.com/wow/addons/vendor-bulk-buyer).** It's set as a dependency on CurseForge, so the CurseForge app should install it for you. If you install add-ons by hand, get it separately, or shift-clicking a merchant item gives you the game's one-stack box again. Auction House Profits still works without it. What you buy with it is still recorded here as what you paid.
+
 ## 0.5.1
 
 - **Buy more than a stack from a merchant.** Shift-click an item at a merchant and type any amount, such as 200 Fine Thread: it buys a stack at a time until it has them all. The box shows the total first, **Max** fills in all you can afford, your bags take and the merchant has, and the chat says what it bought. It stops if your bags fill up, the merchant closes or the game refuses a purchase. Items sold for tokens keep the game's box. Turn it off under Options → Prices → Merchants.

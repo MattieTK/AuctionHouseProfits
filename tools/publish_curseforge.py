@@ -16,6 +16,9 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = "https://wow.curseforge.com"
+# The CurseForge app installs this alongside. Not in the TOC: the game would then
+# refuse to load Auction House Profits without it, and nothing here needs it.
+RELATIONS = {"projects": [{"slug": "vendor-bulk-buyer", "projectID": "1898134", "type": "requiredDependency"}]}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -87,7 +90,8 @@ def main():
     version_id = exact_version(request("/api/game/wow/versions", token), data)
     metadata = dict(displayName=f"Auction House Profits {tag}", gameVersions=[version_id],
                     releaseType=data["release_type"], changelogType="markdown",
-                    changelog=(ROOT / "dist/notes.md").read_text(), isMarkedForManualRelease=False)
+                    changelog=(ROOT / "dist/notes.md").read_text(), isMarkedForManualRelease=False,
+                    relations=RELATIONS)
     body, content_type = multipart(metadata, archive)
     pending = ROOT / "dist/curseforge-upload-pending.json"
     pending.write_text(json.dumps(dict(tag=tag, project_id=data["project_id"], sha256=digest)) + "\n")
