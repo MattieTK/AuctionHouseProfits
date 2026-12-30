@@ -18,12 +18,22 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = "https://wow.curseforge.com"
 # The CurseForge app installs this alongside. Not in the TOC: the game would then
 # refuse to load Auction House Profits without it, and nothing here needs it.
-RELATIONS = {"projects": [{"slug": "vendor-bulk-buyer", "projectID": "1898134", "type": "requiredDependency"}]}
+# Slug and type only, as BigWigs packager sends: an upload with projectID got HTTP 400.
+RELATIONS = {"projects": [{"slug": "vendor-bulk-buyer", "type": "requiredDependency"}]}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise ValueError("Unexpected CurseForge redirect; upload was not retried")
+
+
+def reason(error):
+    """CurseForge's own error code and message, and nothing else from the response."""
+    try:
+        data = json.loads(error.read(65536))
+        return f" ({data.get('errorCode')}: {str(data.get('errorMessage'))[:300]!r})"
+    except (ValueError, AttributeError, OSError):
+        return ""
 
 
 def request(path, token, body=None, content_type=None):
@@ -35,8 +45,8 @@ def request(path, token, body=None, content_type=None):
         with urllib.request.build_opener(NoRedirect()).open(req, timeout=90) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        # Never echo response bodies or headers.
-        raise RuntimeError(f"CurseForge HTTP {error.code}; check the author dashboard before retrying") from None
+        # Never echo whole response bodies or headers.
+        raise RuntimeError(f"CurseForge HTTP {error.code}{reason(error)}; check the author dashboard before retrying") from None
     except (urllib.error.URLError, TimeoutError):
         raise RuntimeError("CurseForge request failed; check the author dashboard before retrying") from None
 
