@@ -93,6 +93,13 @@ jobs:
           else
             echo 'configured=true' >> "$GITHUB_OUTPUT"
           fi
+      # A manual re-run uses the uploader from the branch it runs on, so a fix to it
+      # can finish an existing release. The add-on ZIP still comes from the tag.
+      - name: Use the current uploader
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- tools/publish_curseforge.py
       - name: Upload to CurseForge
         if: steps.curseforge.outputs.configured == 'true'
         env:
