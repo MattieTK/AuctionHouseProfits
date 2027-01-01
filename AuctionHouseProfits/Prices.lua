@@ -67,7 +67,7 @@ function P:All(id, link, now)
     local manual = D:Manual(id)
     if manual then list[#list + 1] = { source = "manual", label = "Manual", price = manual } end -- v1 data only
     local scan = D:Scan(id)
-    if scan then list[#list + 1] = { source = "scan", label = "My scan", price = scan.price, age = now - scan.time, qty = scan.qty } end
+    if scan and scan.qty ~= 0 then list[#list + 1] = { source = "scan", label = "My scan", price = scan.price, age = now - scan.time, qty = scan.qty } end
     for _, key in ipairs(self.ORDER) do
         local src = self.SOURCES[key]
         if src.available() then
@@ -111,23 +111,26 @@ function P:Estimate(id, group, venue, now)
     local ok, key = pcall(dailyKey, group, venue)
     local house = ok and key and ns.Commodities[key]
     if not house then return end
-    if soldOut[id] == venue then return end
     local age = now - house.time
-    local ask = house.prices[id]
-    if ask and age >= 0 and age < 48 * 3600 then
-        return { source = "daily", label = "Daily ask", price = ask, age = age }
+    local quote = house.prices[id]
+    if quote and age >= 0 and age < 48 * 3600 then
+        return { source = "daily", label = "Daily ask", price = quote[1], listed = quote[2],
+            sold = quote[3], average = quote[4], age = age, key = key, soldOut = soldOut[id] == venue }
     end
 end
 
--- The price used for calculations. mode is the priceSource setting.
-function P:Resolve(id, link, mode, freshSeconds, now)
-    local all = self:All(id, link, now)
+-- A daily snapshot can replace a stale scan, never a newer observation
+-- (including an empty book). Keep explicit sources and other add-ons first.
+function P:Resolve(all, mode, freshSeconds, daily, scanAge)
     local by = {}
     for _, e in ipairs(all) do by[e.source] = e end
     if mode ~= "auto" then return by[mode] end
     if by.manual then return by.manual end
     if by.scan and by.scan.age <= freshSeconds then return by.scan end
     for _, key in ipairs(self.ORDER) do if by[key] then return by[key] end end
+    if daily and not daily.soldOut and (not scanAge or (scanAge > freshSeconds and scanAge > daily.age)) then
+        return daily
+    end
     return by.scan
 end
 

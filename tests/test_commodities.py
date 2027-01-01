@@ -18,11 +18,28 @@ import publish_curseforge as upload
 class Quotes(unittest.TestCase):
     def setUp(self):
         self.h = dict(region="us", grp=2, faction="alliance", key="us-2-111", snapshot=12345000, items=3)
-        self.data = dict(house=self.h, t=12345000, f=["listed", "ask"], items=[
-            dict(id=1, o=[10, 23]), dict(id=2, o=[5, 50], nc=1), dict(id=3, o=[0, None])])
+        self.data = dict(house=self.h, t=12345000, f=["listed", "ask", "value24", "flowHours", "vol24"], items=[
+            dict(id=1, o=[10, 23, 35, 24, 2]), dict(id=2, o=[5, 50], nc=1), dict(id=3, o=[0, None])])
 
     def test_extract(self):
-        self.assertEqual(c.extract(self.h, self.data, 12350), {"time": 12345, "prices": {"1": 23}})
+        self.assertEqual(c.extract(self.h, self.data, 12350), {"time": 12345, "prices": {"1": [23, 10, 2, 18]}})
+
+    def test_no_sales_is_distinct_from_missing_hours(self):
+        for hours, expected in [(24, 0), (23, None)]:
+            self.data["items"][0]["o"] = [10, 23, 0, hours, 0]
+            quote = c.extract(self.h, self.data, 12350)["prices"]["1"]
+            self.assertEqual(quote, [23, 10, expected, None])
+
+    def test_daily_changes_include_demand_but_ignore_timestamps(self):
+        before, after = snapshot(100, 5), snapshot(200, 5)
+        self.assertEqual(c.changes(before, after), 0)
+        after["eu-2-alliance"]["prices"]["117"][2] = 3
+        self.assertEqual(c.changes(before, after), 1)
+
+    def test_no_market_wide_coverage(self):
+        self.data["items"][0]["o"][3] = 23
+        with patch.object(c.time, "time", return_value=12350), self.assertRaisesRegex(ValueError, "coverage"):
+            c.collect(lambda path: {"houses": [self.h]} if path == "markets" else self.data)
 
     def test_bad_data(self):
         for now in (12000, 30000):
@@ -30,6 +47,12 @@ class Quotes(unittest.TestCase):
                 c.extract(self.h, self.data, now)
         with self.assertRaises(ValueError):
             c.collect(lambda path: {"houses": []})
+        for index, value in [(0, 0), (2, None), (2, 1), (4, True), (4, -1)]:
+            row = self.data["items"][0]["o"]
+            orig, row[index] = row[index], value
+            with self.assertRaises(ValueError):
+                c.extract(self.h, self.data, 12350)
+            row[index] = orig
         for value in (False, 0, -1, "1; error()", 2.5):
             self.data["items"][0]["o"][1] = value
             with self.assertRaises(ValueError):
@@ -37,7 +60,7 @@ class Quotes(unittest.TestCase):
 
 
 def snapshot(stamp, value):
-    return {key: dict(time=stamp, prices={"117": value}) for key in c.MARKETS}
+    return {key: dict(time=stamp, prices={"117": [value, 10, 2, 18]}) for key in c.MARKETS}
 
 
 class Daily(unittest.TestCase):
@@ -49,8 +72,8 @@ class Daily(unittest.TestCase):
         self.dist.mkdir()
         addon = self.root / build.ADDON
         addon.mkdir()
-        (addon / "Core.lua").write_text('local VERSION = "0.7.0"')
-        (addon / "AuctionHouseProfits.toc").write_text("## Version: 0.7.0")
+        (addon / "Core.lua").write_text('local VERSION = "0.8.0"')
+        (addon / "AuctionHouseProfits.toc").write_text("## Version: 0.8.0")
         self.patch(upload, "summary", lambda line: None)
         self.patch(build, "summary", lambda line: None)
         self.patch(build, "ROOT", self.root)
@@ -58,7 +81,7 @@ class Daily(unittest.TestCase):
         self.patch(upload, "ROOT", self.root)
         self.patch(build, "gh", lambda *args: None)
         self.now = int(time.time())
-        self.meta = dict(tag="v0.7.0", version="0.7.0", project_id=1801565, release_type="release",
+        self.meta = dict(tag="v0.8.0", version="0.8.0", project_id=1801565, release_type="release",
                          game_version="1.60.1", game_version_type=88568)
         self.assets = {build.SEED, "curseforge-receipt.json"}
         self.seed = gzip.compress(json.dumps(snapshot(self.now - 86400, 1)).encode())
@@ -82,7 +105,7 @@ class Daily(unittest.TestCase):
         (self.dist / "notes.md").write_text("Changes\n")
         with patch.object(c, "collect", side_effect=AssertionError):
             self.assertTrue(build.prepare(self.meta, False, self.assets))
-        self.assertIn("[117]=1,", (self.root / build.ADDON / "Commodities.lua").read_text())
+        self.assertIn("[117]={1,10,2,18},", (self.root / build.ADDON / "Commodities.lua").read_text())
 
     def test_changed_and_upload_retry(self):
         with patch.object(c, "collect", return_value=snapshot(self.now, 2)):

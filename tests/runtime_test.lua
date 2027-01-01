@@ -1216,7 +1216,7 @@ test("daily asks follow region, ruleset and venue and never become scans or post
     UnitFactionGroup = function() return side end
     Enum.GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 }
     C_GameRules = { IsGameRuleActive = function(rule) return flags[rule] == true end }
-    local function house(p) return { time = now - 600, prices = { [id] = p } } end
+    local function house(p) return { time = now - 600, prices = { [id] = { p, 500, 20, p + 10 } } } end
     ns.Commodities = {
         ["eu-2-alliance"] = house(401), ["eu-1-alliance"] = house(402),
         ["eu-5-alliance"] = house(403), ["eu-4-alliance"] = house(404),
@@ -1245,7 +1245,7 @@ test("daily asks follow region, ruleset and venue and never become scans or post
     local a = item()
     assert(a.priceKind == "estimate" and a.price == 405 and a.market.age == 600 and a.faction)
     assert(not a.levels and not ns.Data:Scan(id))
-    assert(ns.Analysis.Summary(ns.App, id, now).estimateAge == 600)
+    assert(ns.Analysis.Summary(ns.App, id, now).daily.age == 600)
     local _, price = ns.AuctionsBar.Defaults({}, a)
     assert(not price)
     local ok, why = ns.UI.CanPostSelected({ current = a })
@@ -1266,6 +1266,72 @@ test("daily asks follow region, ruleset and venue and never become scans or post
     assert(item().market.source == "scan" and item().price == 345)
     ns.Commodities = original
     Enum.GameRule, C_GameRules, UnitFactionGroup, GetCurrentRegion = oldRules, oldAPI, oldFaction, oldRegion
+    assert(ns.App:Set("dailyGroup", "auto"))
+end)
+
+test("daily comparisons use estimated sales, keep local history separate and respect fresher prices", function()
+    local original, oldRegion, oldFaction = ns.Commodities, GetCurrentRegion, UnitFactionGroup
+    GetCurrentRegion = function() return 3 end
+    UnitFactionGroup = function() return "Alliance" end
+    assert(ns.App:Set("dailyGroup", "2"))
+    local now, id = time(), 123457
+    local U, A, D = ns.UI, ns.Analysis, ns.Data
+    local quote = { 1500, 50, 5, 400 }
+    local house = { time = now - 600, prices = { [id] = quote } }
+    ns.Commodities = { ["eu-2-alliance"] = house }
+    local function item() return A.Item(ns.App, id, now) end
+    assert(not item().daily.profitUnit, "unknown costs must not look like free stock")
+    D:SetPlan(id, "cost", 500)
+    D:SetPlan(id, "stackSize", 10)
+    local a = item()
+    assert(a.price == 400 and a.priceKind == "estimate" and a.daily.price == 1500)
+    assert(a.daily.listed == 50 and a.daily.sold == 5 and a.daily.profitUnit < 0)
+    assert(a.daily.profitUnit == a.faction.profitUnit and #D:History(id) == 0)
+    U:ToggleWindow(); settle()
+    U:Select(id); settle()
+    local c = U.chart
+    assert(c.daily:IsShown() and not c.area:IsShown() and c.fields[4]:GetText() == "C400")
+    assert(c.note:GetText():find("break%-even") and c.legend:GetText():find("EU Normal Alliance"))
+    c.tabs.scans:GetScript("OnClick")()
+    assert(c.area:IsShown() and not c.daily:IsShown())
+    c.tabs.daily:GetScript("OnClick")()
+    assert(c.daily:IsShown())
+    U:SetSort("paid"); settle()
+    assert(U.sortDropdown.Text:GetText() == "At 24h avg paid")
+    local rows = { { name = "No sales", profitUnit = 9999 }, A.Summary(ns.App, id, now),
+                   { name = "Gain", daily = { profitUnit = 1 } } }
+    table.sort(rows, A.Sorter("paid"))
+    assert(rows[1].name == "Gain" and rows[2].id == id)
+    quote[3], quote[4] = 0, nil
+    U:RefreshDetail()
+    assert(not item().price and c.note:GetText():find("No sales") and not item().daily.profitUnit)
+    quote[3] = nil
+    U:RefreshDetail()
+    assert(not item().price and c.note:GetText():find("Incomplete"))
+    quote[1], quote[3], quote[4] = 700, 5, 850
+    U:RefreshDetail()
+    assert(item().price == 700 and c.note:GetText():find("quantity"))
+    D:RecordScan(id, 900, 10, now - 86400, { { price = 900, qty = 10, mine = 0 } })
+    a = item()
+    assert(a.market.source == "daily" and not a.undercut and not a.ahead and not a.levels)
+    local _, suggested = ns.AuctionsBar.Defaults({}, a)
+    assert(not suggested and #D:History(id) == 1)
+    D:SetPlan(id, "price", 777)
+    assert(item().price == 777 and item().daily.profitUnit == a.daily.profitUnit)
+    D:SetPlan(id, "price", nil)
+    house.time = now - 90000
+    assert(item().market.source == "scan", "an older snapshot cannot replace a scan")
+    house.time = now - 600
+    D:RecordScan(id, 920, 3, now - 1200)
+    assert(item().price == 920 and item().market.source == "scan", "still fresh")
+    D:RecordScan(id, 940, 3, now)
+    assert(item().price == 940 and item().daily.average == 850)
+    assert(ns.App:Set("dailyGroup", "off"))
+    U:RefreshDetail()
+    assert(not item().daily and not c.tabs.daily:IsShown() and c.area:IsShown())
+    U:SetSort("day"); settle()
+    U:ToggleWindow(); settle()
+    ns.Commodities, GetCurrentRegion, UnitFactionGroup = original, oldRegion, oldFaction
     assert(ns.App:Set("dailyGroup", "auto"))
 end)
 

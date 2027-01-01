@@ -62,7 +62,7 @@ accepted the file; moderation approval shows on the author dashboard.
 
 ## Commodity prices
 
-Tagged releases bundle the latest active commodity asks from auctionhouse.tk.gg. The release keeps the original snapshot in `prices.json.gz` so retries can reproduce the same ZIP. The source checkout contains an empty `Commodities.lua` for offline development.
+Tagged releases bundle the latest commodity asks, supply, estimated 24-hour sales and volume-weighted prices from auctionhouse.tk.gg. The release keeps the original snapshot in `prices.json.gz` so retries can reproduce the same ZIP. The source checkout contains an empty `Commodities.lua` for offline development.
 
 **Daily commodity prices** runs at 05:43 UTC. It checks out the latest stable release, verifies its tag and CurseForge receipt, and compares all 24 markets with the last uploaded prices. It skips unchanged data and same-day runs. Missing markets, quotes older than three hours and coverage drops over 25% in a market stop the build. A changed snapshot ships to CurseForge with a date suffix on the code version. The job leaves the stable tag and GitHub ZIP intact.
 

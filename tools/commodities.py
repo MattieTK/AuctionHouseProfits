@@ -1,4 +1,4 @@
-"""Fetch one consistent set of WoW Forever commodity asks, in copper per unit."""
+"""Fetch one consistent set of WoW Forever commodity listings and inferred sales, in copper per unit."""
 import gzip
 import json
 import time
@@ -29,6 +29,18 @@ def market(house):
     return f"{house['region']}-{house['grp']}-{house['faction']}"
 
 
+def integer(x, minimum=1):
+    return type(x) is int and minimum <= x < 2**53
+
+
+def validate(quote):
+    ask, listed, sold, average = quote
+    if (not integer(ask) or not integer(listed)
+            or (sold is not None and not integer(sold, 0))
+            or (not integer(average) if sold else average is not None)):
+        raise ValueError("Invalid daily commodity figures")
+
+
 def extract(house, data, now):
     key = house["key"]
     stamp = data["t"]
@@ -38,19 +50,32 @@ def extract(house, data, now):
         raise ValueError(f"{key}: stale or mismatched snapshot")
     if len(data["items"]) != data["house"]["items"]:
         raise ValueError(f"{key}: incomplete overview")
-    ask = data["f"].index("ask")
+    ask, listed, volume, paid, hours = (data["f"].index(field) for field in
+                                        ("ask", "listed", "vol24", "value24", "flowHours"))
     prices = {}
     for row in data["items"]:
         if row.get("nc"):
             continue
-        value = row["o"][ask]
-        if value is None:
+        values = row["o"]
+        if values[ask] is None:
             continue
         item = row["id"]
-        if (type(item) is not int or not 0 < item < 2**31 or str(item) in prices
-                or type(value) is not int or not 0 < value < 2**53):
-            raise ValueError(f"{key}: invalid commodity quote")
-        prices[str(item)] = value
+        if type(item) is not int or not 0 < item < 2**31 or str(item) in prices:
+            raise ValueError(f"{key}: invalid commodity id")
+        # Missing coverage and zero sales mean different things.
+        sold, average = None, None
+        if values[hours] == 24 and values[volume] is not None:
+            sold = values[volume]
+            if not integer(sold, 0):
+                raise ValueError(f"{key}: invalid sales volume")
+            if sold:
+                total = values[paid]
+                if not integer(total, sold):
+                    raise ValueError(f"{key}: invalid sales value")
+                average = (total + sold // 2) // sold
+        quote = [values[ask], values[listed], sold, average]
+        validate(quote)
+        prices[str(item)] = quote
     if not prices:
         raise ValueError(f"{key}: no commodity prices")
     return {"time": stamp // 1000, "prices": prices}
@@ -66,6 +91,8 @@ def collect(get=fetch):
             raise ValueError(f"Duplicate market: {name}")
         data = get(f"m/{house['key']}?v={house['snapshot']}")
         result[name] = extract(house, data, int(time.time()))
+        if not any(q[2] is not None for q in result[name]["prices"].values()):
+            raise ValueError(f"{name}: no complete 24h sales coverage")
     if result.keys() != MARKETS:
         raise ValueError(f"Missing markets: {sorted(MARKETS - result.keys())}")
     return result
@@ -73,7 +100,7 @@ def collect(get=fetch):
 
 def to_lua(houses):
     # Separate prototypes keep each market well below Lua 5.1's constant limit.
-    lines = ["-- Lowest asks from auctionhouse.tk.gg, copper per unit.",
+    lines = ["-- auctionhouse.tk.gg: ask, units listed, estimated 24h sales, average paid (copper).",
              "local _, ns = ...", "local houses = {}", "ns.Commodities = houses"]
     if houses.keys() != MARKETS:
         raise ValueError("Incomplete market set")
@@ -82,10 +109,12 @@ def to_lua(houses):
         if type(stamp) is not int or not house["prices"]:
             raise ValueError(f"{key}: invalid snapshot")
         lines.append(f'houses["{key}"] = (function() return {{ time = {stamp}, prices = {{')
-        for item, price in sorted(house["prices"].items(), key=lambda pair: int(pair[0])):
-            if type(price) is not int or not 0 < price < 2**53 or not 0 < int(item) < 2**31:
-                raise ValueError(f"{key}: invalid price data")
-            lines.append(f"[{int(item)}]={price},")
+        for item, quote in sorted(house["prices"].items(), key=lambda pair: int(pair[0])):
+            if not 0 < int(item) < 2**31:
+                raise ValueError(f"{key}: invalid item id")
+            validate(quote)
+            fields = ",".join("nil" if n is None else str(n) for n in quote)
+            lines.append(f"[{int(item)}]={{{fields}}},")
         lines.append("} } end)()")
     return "\n".join(lines) + "\n"
 
