@@ -21,6 +21,7 @@ jobs:
         run: for f in AuctionHouseProfits/*.lua AuctionHouseProfits/Libs/SomethingNeedDoing/*.lua; do luajit -bl "$f" > /dev/null; done
       - name: Tests
         run: |
+          python3 -B -m unittest discover -s tests
           luajit tests/model_test.lua
           luajit tests/runtime_test.lua
       - name: Package

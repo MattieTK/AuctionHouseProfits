@@ -10,6 +10,8 @@ import json
 import os
 import pathlib
 import subprocess
+import tempfile
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -87,33 +89,52 @@ def main():
         raise ValueError("Add '## X-Curse-Project-ID: <id>' to the TOC; no CurseForge upload attempted")
     tag = data["tag"]
     names = json.loads(gh("release", "view", tag, "--json", "assets", "--jq", "[.assets[].name]"))
-    if "curseforge-receipt.json" in names:
+    daily = data.get("daily", False)
+    marker = "daily-upload-pending.json" if daily else "curseforge-upload-pending.json"
+    if daily and gh("release", "view", "--json", "tagName", "--jq", ".tagName") != tag:
+        raise ValueError("A newer stable release is available")
+    if not daily and "curseforge-receipt.json" in names:
         summary("CurseForge already has this release (receipt found); nothing uploaded.")
         return
-    if "curseforge-upload-pending.json" in names:
+    if marker in names:
         raise ValueError("An earlier upload may have reached CurseForge. Check the project's files, then remove "
-                         "curseforge-upload-pending.json from the GitHub Release before retrying")
+                         f"{marker} from the GitHub Release before retrying")
+    if daily:
+        if not 0 <= time.time() - data["oldest"] <= 3 * 3600:
+            raise ValueError("The daily build has expired")
+        # A rerun of only this job could otherwise publish the same artifact twice.
+        baseline = "daily-prices.json.gz" if "daily-prices.json.gz" in names else "prices.json.gz"
+        with tempfile.TemporaryDirectory() as directory:
+            gh("release", "download", tag, "--pattern", baseline, "--dir", directory)
+            if hashlib.sha256((pathlib.Path(directory) / baseline).read_bytes()).hexdigest() != data["baseline"]:
+                summary("A newer price update already shipped. Skipping this build.")
+                return
     archive = ROOT / "dist" / data["archive"]
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest != (ROOT / "dist/SHA256SUMS").read_text().split()[0]:
         raise ValueError("ZIP does not match the validated build")
     version_id = exact_version(request("/api/game/wow/versions", token), data)
-    metadata = dict(displayName=f"Auction House Profits {tag}", gameVersions=[version_id],
+    display = "v" + data["version"] if daily else tag
+    metadata = dict(displayName=f"Auction House Profits {display}", gameVersions=[version_id],
                     releaseType=data["release_type"], changelogType="markdown",
                     changelog=(ROOT / "dist/notes.md").read_text(), isMarkedForManualRelease=False,
                     relations=RELATIONS)
     body, content_type = multipart(metadata, archive)
-    pending = ROOT / "dist/curseforge-upload-pending.json"
+    pending = ROOT / "dist" / marker
     pending.write_text(json.dumps(dict(tag=tag, project_id=data["project_id"], sha256=digest)) + "\n")
     gh("release", "upload", tag, str(pending))
     response = request(f"/api/projects/{data['project_id']}/upload-file", token, body, content_type)
     file_id = response.get("id")
     if not isinstance(file_id, int) or file_id <= 0:
         raise ValueError("Upload response has no file ID; check CurseForge before retrying")
-    receipt = ROOT / "dist/curseforge-receipt.json"
-    receipt.write_text(json.dumps(dict(file_id=file_id, project_id=data["project_id"], tag=tag, sha256=digest,
+    receipt = ROOT / "dist" / ("daily-receipt.json" if daily else "curseforge-receipt.json")
+    receipt.write_text(json.dumps(dict(file_id=file_id, project_id=data["project_id"], tag=tag, version=display, sha256=digest,
                                        release_type=data["release_type"], game_version=data["game_version"]), indent=2) + "\n")
-    gh("release", "upload", tag, str(receipt))
+    if daily:
+        gh("release", "upload", tag, str(ROOT / "dist/daily-prices.json.gz"), "--clobber")
+        gh("release", "upload", tag, str(receipt), "--clobber")
+    else:
+        gh("release", "upload", tag, str(receipt))
     gh("release", "delete-asset", tag, pending.name, "--yes")
     summary(f"CurseForge accepted file {file_id} ({data['release_type']}, WoW Forever {data['game_version']}). "
             "Moderation approval isn't reported by the upload API.")

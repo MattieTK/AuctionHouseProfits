@@ -145,7 +145,8 @@ end
 
 function B:Defaults(a)
     local qty = self.qty or math.max(1, math.min(a.stackSize, a.bagCount > 0 and a.bagCount or a.stackSize))
-    local price = self.price or a.undercut or a.price
+    local price = self.price or a.undercut
+    if not price and a.priceKind ~= "estimate" then price = a.price end
     return qty, price
 end
 

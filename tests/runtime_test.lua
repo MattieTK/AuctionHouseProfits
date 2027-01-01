@@ -1208,6 +1208,67 @@ test("options panel opens", function()
     ns.Options:Close()
 end)
 
+test("daily asks follow region, ruleset and venue and never become scans or post defaults", function()
+    local original, now, id = ns.Commodities, time(), 123456
+    local oldRules, oldAPI, oldFaction, oldRegion = Enum.GameRule, C_GameRules, UnitFactionGroup, GetCurrentRegion
+    local region, side, flags = 3, "Alliance", {}
+    GetCurrentRegion = function() return region end
+    UnitFactionGroup = function() return side end
+    Enum.GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 }
+    C_GameRules = { IsGameRuleActive = function(rule) return flags[rule] == true end }
+    local function house(p) return { time = now - 600, prices = { [id] = p } } end
+    ns.Commodities = {
+        ["eu-2-alliance"] = house(401), ["eu-1-alliance"] = house(402),
+        ["eu-5-alliance"] = house(403), ["eu-4-alliance"] = house(404),
+        ["us-2-horde"] = house(405), ["us-2-neutral"] = house(406),
+    }
+    local function estimate() return ns.Prices:Estimate(id, "auto", "faction", now) end
+    assert(estimate().price == 401)
+    flags[1] = true
+    assert(estimate().price == 402)
+    flags[2] = true
+    assert(estimate().price == 403)
+    flags[1] = false
+    assert(estimate().price == 404)
+    flags[3] = true
+    assert(not estimate())
+    flags, region, side = {}, 1, "Horde"
+    assert(estimate().price == 405 and ns.Prices:Estimate(id, "auto", "neutral", now).price == 406)
+    assert(not ns.Prices:Estimate(id, "auto", "neutral", now + 48 * 3600))
+    assert(not ns.Prices:Estimate(id, "auto", "neutral", now - 601))
+    assert(not ns.Prices:Estimate(id, "off", "neutral", now))
+    C_GameRules = nil
+    assert(not estimate() and ns.Prices:Estimate(id, "2", "faction", now).price == 405)
+    assert(ns.App:Set("dailyGroup", "2"))
+    local function item() return ns.Analysis.Item(ns.App, id, now) end
+    ns.Data:SetPlan(id, "cost", 20)
+    local a = item()
+    assert(a.priceKind == "estimate" and a.price == 405 and a.market.age == 600 and a.faction)
+    assert(not a.levels and not ns.Data:Scan(id))
+    assert(ns.Analysis.Summary(ns.App, id, now).estimateAge == 600)
+    local _, price = ns.AuctionsBar.Defaults({}, a)
+    assert(not price)
+    local ok, why = ns.UI.CanPostSelected({ current = a })
+    assert(not ok and why:find("Scan"))
+    assert(ns.App:Set("priceSource", "scan"))
+    assert(not item().price)
+    assert(ns.App:Set("priceSource", "auto"))
+    ns.Data:SetPlan(id, "price", 123)
+    assert(item().price == 123 and item().priceKind == "yours")
+    ns.Data:SetPlan(id, "price", nil)
+    local oldCount = C_AuctionHouse.GetNumCommoditySearchResults
+    C_AuctionHouse.GetNumCommoditySearchResults = function() return 0 end
+    ns.Prices.pending = { id = id }
+    ns.Prices:OnCommodityResults(id)
+    assert(not item().price, "a sold-out search suppresses the daily ask")
+    C_AuctionHouse.GetNumCommoditySearchResults = oldCount
+    ns.Data:RecordScan(id, 345, 2, now)
+    assert(item().market.source == "scan" and item().price == 345)
+    ns.Commodities = original
+    Enum.GameRule, C_GameRules, UnitFactionGroup, GetCurrentRegion = oldRules, oldAPI, oldFaction, oldRegion
+    assert(ns.App:Set("dailyGroup", "auto"))
+end)
+
 test("no errors were reported", function()
     assert(#W.errors == 0, W.errors[1])
 end)

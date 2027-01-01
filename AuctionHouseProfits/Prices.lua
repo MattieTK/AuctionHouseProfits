@@ -78,6 +78,47 @@ function P:All(id, link, now)
     return list
 end
 
+-- The site groups auction houses by ruleset, then by faction. If the game
+-- cannot identify a ruleset, use only an explicit choice from Options.
+local soldOut = {}
+local function dailyKey(group, venue)
+    if group == "off" then return end
+    local id = GetCurrentRegion and GetCurrentRegion()
+    if not readable(id) then return end
+    local region = id == 1 and "us" or id == 3 and "eu"
+    if not region and GetCurrentRegionName then
+        local name = GetCurrentRegionName()
+        if readable(name) then
+            region = (name == "US" or name == "NA") and "us" or name == "EU" and "eu"
+        end
+    end
+    if not region then return end
+    local rules = Enum and Enum.GameRule
+    local active = C_GameRules and C_GameRules.IsGameRuleActive
+    if rules and active and rules.HardcoreRuleset and active(rules.HardcoreRuleset) then return end
+    if group == "auto" then
+        if not (rules and active and rules.HardcoreRuleset and rules.RPRuleset and rules.PvPRuleset) then return end
+        local rp, pvp = active(rules.RPRuleset), active(rules.PvPRuleset)
+        if type(rp) ~= "boolean" or type(pvp) ~= "boolean" then return end
+        group = rp and (pvp and "5" or "4") or (pvp and "1" or "2")
+    end
+    local side = venue == "neutral" and "Neutral" or UnitFactionGroup("player")
+    if side ~= "Alliance" and side ~= "Horde" and side ~= "Neutral" then return end
+    return region .. "-" .. group .. "-" .. side:lower()
+end
+
+function P:Estimate(id, group, venue, now)
+    local ok, key = pcall(dailyKey, group, venue)
+    local house = ok and key and ns.Commodities[key]
+    if not house then return end
+    if soldOut[id] == venue then return end
+    local age = now - house.time
+    local ask = house.prices[id]
+    if ask and age >= 0 and age < 48 * 3600 then
+        return { source = "daily", label = "Daily ask", price = ask, age = age }
+    end
+end
+
 -- The price used for calculations. mode is the priceSource setting.
 function P:Resolve(id, link, mode, freshSeconds, now)
     local all = self:All(id, link, now)
@@ -170,7 +211,10 @@ local function record(id, results, total, capped)
     levels.truncated = nil -- saved scans keep only the array
     local unit = levels[1] and levels[1].price or nil
     if P.pending and P.pending.id == id then P.pending = nil end
-    if unit then D:RecordScan(id, unit, total, time(), levels, truncated or capped) end
+    if unit then
+        soldOut[id] = nil
+        D:RecordScan(id, unit, total, time(), levels, truncated or capped)
+    end
     notify(id)
 end
 
@@ -183,6 +227,7 @@ function P:OnCommodityResults(itemID)
         local asked = self.pending and self.pending.id == itemID
         if asked or full == true then
             if asked then self.pending = nil end
+            soldOut[itemID] = self.venue or "faction"
             D:ClearListings(itemID, time()) -- sold out: stale sellers mustn't set your price
             notify(itemID)
         end

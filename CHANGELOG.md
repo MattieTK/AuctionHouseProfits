@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- **Check vendor profits before your first scan.** Auction House Profits now includes daily commodity prices from auctionhouse.tk.gg for US and EU auction houses. The Profits tab shows the lowest asking price and how old it is. Your scans and other price sources take priority.
+- Choose your ruleset or switch off daily estimates in Options → Prices. Scan the auction house or enter a price before posting.
+
 ## 0.6.0
 
 - **Buying more than a stack from a merchant has moved to its own add-on, [Vendor Bulk Buy](https://www.curseforge.com/wow/addons/vendor-bulk-buyer).** It's set as a dependency on CurseForge, so the CurseForge app should install it for you. If you install add-ons by hand, get it separately, or shift-clicking a merchant item gives you the game's one-stack box again. Auction House Profits still works without it. What you buy with it is still recorded here as what you paid.

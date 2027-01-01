@@ -165,6 +165,13 @@ function A.Item(app, id, now)
     end
     out.deposit = deposit
     out.venue = out.gameDepositVenue or P.venue or "faction"
+    -- Daily asks are estimates only. Never manufacture a scan or a seller.
+    if not out.market and app:Get("priceSource") == "auto" then
+        out.market = P:Estimate(id, app:Get("dailyGroup"), out.venue, now)
+        if out.market and not out.price then
+            out.price, out.priceKind = out.market.price, "estimate"
+        end
+    end
     -- The neutral AH is opt-in, unless that's where you're standing.
     out.showNeutral = app:Get("showNeutral") or (P.ahOpen and out.venue == "neutral")
     out.odds = M.Odds(app:Get("sellChance"), app:Get("maxListings"))
@@ -246,6 +253,7 @@ function A.Summary(app, id, now)
     local best = a.best
     return { id = id, name = a.info.name, icon = a.info.icon, quality = a.info.quality, link = a.info.link,
         hasVendor = a.vendor ~= nil, unitCost = a.unitCost, market = a.price,
+        estimateAge = a.priceKind == "estimate" and a.market.age or nil,
         profitUnit = best and best.profitUnit, margin = best and best.margin, npc = a.vendor and a.vendor.npc,
         activity = a.activity, perDay = a.perDay }
 end

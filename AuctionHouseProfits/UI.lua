@@ -376,6 +376,9 @@ function U:InitRow(row, data)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if self.data.link then GameTooltip:SetHyperlink(self.data.link) else GameTooltip:AddLine(self.data.name or "") end
+            if self.data.estimateAge then
+                GameTooltip:AddLine("Estimated from the daily ask, " .. ago(self.data.estimateAge), 1, .82, .35)
+            end
             U:ActivityLines(GameTooltip, self.data.activity, self.data.profitUnit, self.data.perDay)
             GameTooltip:Show()
         end)
@@ -389,7 +392,7 @@ function U:InitRow(row, data)
     end
     row.name:SetText(name)
     if data.profitUnit then
-        row.value:SetText(Money(data.profitUnit, true, true))
+        row.value:SetText((data.estimateAge and "~" or "") .. Money(data.profitUnit, true, true))
     elseif data.unitCost and not data.market then
         row.value:SetText(color(MUTED, "no price"))
     else
@@ -1104,12 +1107,13 @@ end
 function U:CanPostSelected()
     local a = self.current
     if not a then return false, "Pick an item." end
+    if a.priceKind == "estimate" then return false, "Scan the AH or enter your own price to post." end
     return ns.Post:CanPost(a.id, self:PostQuantity(), a.price)
 end
 
 function U:PostSelected()
     local a = self.current
-    if not a then return end
+    if not a or a.priceKind == "estimate" then return end
     local ok, why = ns.Post:Post(a.id, self:PostQuantity(), a.price, a.duration)
     if not ok and UIErrorsFrame and why then UIErrorsFrame:AddMessage(why, 1, .3, .3) end
     self:RefreshDetail()
@@ -1275,7 +1279,7 @@ function U:RefreshDetail()
     inputs.price:Set(a.price)
     inputs.cost:Set(a.costOverride)
     local kind = ({ yours = "your price", undercut = "1c under the cheapest", market = "market price (" .. sourceLabel(a.market) .. ")" })[a.priceKind]
-    local priceNote = kind or "type a price"
+    local priceNote = a.priceKind == "estimate" and "Daily estimate · scan or set a price to post" or kind or "type a price"
     if a.ahead then priceNote = priceNote .. " · " .. (a.ahead == 0 and "sells first" or (count(a.ahead) .. " ahead")) end
     self.priceSub:SetText(priceNote)
     self:Caption(inputs.duration, U.DurationLabel(a.duration))

@@ -53,9 +53,19 @@ it, re-run **Release addon** with the same tag.
 
 Each upload lists [Vendor Bulk Buy](https://github.com/MattieTK/VendorBulkBuy) (CurseForge project 1898134)
 as a required dependency, so the CurseForge app installs both. It isn't in the TOC, because this add-on loads
-and works without it. Don't tag 0.6.0 until that project is approved on CurseForge.
+and works without it.
 
 A `curseforge-upload-pending.json` asset on a GitHub Release means an upload started but wasn't
 confirmed. Check the project's files on CurseForge before deleting that asset and retrying. This
 stops a re-run from uploading the same version twice. The upload API only confirms CurseForge
 accepted the file; moderation approval shows on the author dashboard.
+
+## Commodity prices
+
+Tagged releases bundle the latest active commodity asks from auctionhouse.tk.gg. The release keeps the original snapshot in `prices.json.gz` so retries can reproduce the same ZIP. The source checkout contains an empty `Commodities.lua` for offline development.
+
+**Daily commodity prices** runs at 05:43 UTC. It checks out the latest stable release, verifies its tag and CurseForge receipt, and compares all 24 markets with the last uploaded prices. It skips unchanged data and same-day runs. Missing markets, quotes older than three hours and coverage drops over 25% in a market stop the build. A changed snapshot ships to CurseForge with a date suffix on the code version. The job leaves the stable tag and GitHub ZIP intact.
+
+Run the workflow manually with **publish** unchecked to test a build. The latest accepted data and receipt are attached to the stable GitHub release as `daily-prices.json.gz` and `daily-receipt.json`. If `daily-upload-pending.json` is present, check the CurseForge files before retrying. If the upload succeeded, recover the matching snapshot from the workflow artifact before clearing the marker.
+
+Run `python3 -B -m unittest discover -s tests` for offline import and publishing tests.
