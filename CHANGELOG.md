@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- **Check whether a high asking price is realistic.** Open **24h market** to compare the lowest ask and available supply with estimated units sold and the average paid per unit. Sales are inferred from market snapshots.
+- Sort by **At 24h avg paid** to compare profit per unit after costs, auction fees and expected lost deposits. The comparison stays available alongside your own scans and prices.
+- Automatic daily estimates use the lower of the ask and average paid. They can replace older, stale scans and require evidence of sales. Scan or enter a price to post.
+
 ## 0.7.0
 
 - **Check vendor profits before your first scan.** Auction House Profits now includes daily commodity prices from auctionhouse.tk.gg for US and EU auction houses. The Profits tab shows the lowest asking price and how old it is. Your scans and other price sources take priority.

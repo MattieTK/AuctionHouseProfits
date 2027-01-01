@@ -31,7 +31,7 @@ function ns.ConfigureSettings(app)
             cutFaction = { type = "number", default = 5, min = 0, max = 50, label = "Faction AH cut (%)" },
             cutNeutral = { type = "number", default = 15, min = 0, max = 50, label = "Neutral AH cut (%)" },
             showNeutral = { type = "boolean", default = false, label = "Show the neutral auction house" },
-            listSort = { type = "enum", default = "day", values = { "day", "unit", "activity" }, label = "Sort items by" },
+            listSort = { type = "enum", default = "day", values = { "day", "unit", "activity", "paid" }, label = "Sort items by" },
             depositPerHour = { type = "number", default = 2.5, min = 0, max = 25, label = "Deposit, % of vendor price per hour" },
             neutralMultiplier = { type = "number", default = 5, min = 1, max = 20, label = "Neutral deposit multiplier" },
             minDeposit = { type = "integer", default = 100, min = 0, max = 100000, label = "Minimum deposit (copper)" },
@@ -177,7 +177,7 @@ function ns.ConfigureOptions(app, SND)
                 { title = "Market price", controls = {
                     { type = "select", key = "priceSource", label = "Market price source", choices = ns.SOURCE_CHOICES },
                     { type = "select", key = "dailyGroup", label = "Daily commodity prices", choices = groups,
-                      hint = "Estimates for unscanned items in Automatic mode. Choose your ruleset if detection fails." },
+                      hint = "Compare your price with 24h sales. Choose your ruleset if detection fails." },
                     { type = "number", key = "scanFreshMinutes", label = "AH scans count as fresh for (minutes)" },
                     { type = "checkbox", key = "autoScan", label = "Scan the AH when I select an item" },
                     { type = "checkbox", key = "recordMerchants", label = "Record vendor prices when I visit merchants" },

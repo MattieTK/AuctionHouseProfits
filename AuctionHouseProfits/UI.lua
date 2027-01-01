@@ -253,6 +253,7 @@ function U:Build()
         { value = "day", label = "Profit per day" },
         { value = "unit", label = "Profit per unit" },
         { value = "activity", label = "Busiest markets" },
+        { value = "paid", label = "At 24h avg paid" },
     }
     sort:SetupMenu(function(_, root)
         for _, o in ipairs(sorts) do
@@ -376,8 +377,19 @@ function U:InitRow(row, data)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             if self.data.link then GameTooltip:SetHyperlink(self.data.link) else GameTooltip:AddLine(self.data.name or "") end
-            if self.data.estimateAge then
-                GameTooltip:AddLine("Estimated from the daily ask, " .. ago(self.data.estimateAge), 1, .82, .35)
+            local daily = self.data.daily
+            if daily then
+                GameTooltip:AddLine("24h market · " .. ago(daily.age), 1, .82, .35)
+                if daily.average then
+                    GameTooltip:AddLine("Sales inferred from market snapshots", .8, .8, .8)
+                    GameTooltip:AddDoubleLine("Est. units sold", count(daily.sold))
+                    GameTooltip:AddDoubleLine("Avg paid per unit", Money(daily.average))
+                    if daily.profitUnit then
+                        GameTooltip:AddDoubleLine("Profit at avg / unit", Money(daily.profitUnit, true, true))
+                    end
+                else
+                    GameTooltip:AddLine(daily.sold == 0 and "No sales seen" or "Incomplete sales data", .8, .8, .8)
+                end
             end
             U:ActivityLines(GameTooltip, self.data.activity, self.data.profitUnit, self.data.perDay)
             GameTooltip:Show()
@@ -391,8 +403,17 @@ function U:InitRow(row, data)
         name = ITEM_QUALITY_COLORS[data.quality].hex .. name .. "|r"
     end
     row.name:SetText(name)
-    if data.profitUnit then
-        row.value:SetText((data.estimateAge and "~" or "") .. Money(data.profitUnit, true, true))
+    if self.app:Get("listSort") == "paid" then
+        local d = data.daily
+        if d and d.profitUnit then
+            row.value:SetText("~" .. Money(d.profitUnit, true, true))
+        else
+            row.value:SetText(color(MUTED, d and d.sold == 0 and "no sales" or d and d.average and "no cost" or "-"))
+        end
+    elseif data.profitUnit then
+        row.value:SetText((data.estimated and "~" or "") .. Money(data.profitUnit, true, true))
+    elseif data.daily and data.daily.sold == 0 then
+        row.value:SetText(color(MUTED, "no sales"))
     elseif data.unitCost and not data.market then
         row.value:SetText(color(MUTED, "no price"))
     else
@@ -732,9 +753,34 @@ local function segment(parent, pool, i)
 end
 
 function U:BuildChart(content, x, y)
-    local title = text(content, "GameFontNormalSmall")
-    title:SetPoint("TOPLEFT", x, y)
-    title:SetText("Price & volume")
+    local tabs = {}
+    for i, label in ipairs({ "My scans", "24h market" }) do
+        local key = i == 1 and "scans" or "daily"
+        tabs[key] = textTab(content, label, function()
+            U.chartMode = key
+            U:RefreshDetail()
+        end)
+        tabs[key]:SetPoint("TOPLEFT", x + (i - 1) * 76, y)
+        tabs[key]:SetWidth(74)
+    end
+    local daily = section(content)
+    daily:SetPoint("TOPLEFT", x, y - 16)
+    daily:SetSize(CHART_W, CHART_H)
+    local fields = {}
+    for i, label in ipairs({ "Lowest ask", "Units listed", "Est. units sold", "Avg paid / unit", "Profit at avg / unit" }) do
+        local l = text(daily, "GameFontDisableSmall")
+        l:SetPoint("TOPLEFT", 9, -9 - (i - 1) * 17)
+        l:SetText(label)
+        local v = text(daily, i == 5 and "GameFontNormalSmall" or "GameFontHighlightSmall")
+        v:SetPoint("TOPRIGHT", -9, -9 - (i - 1) * 17)
+        v:SetJustifyH("RIGHT")
+        fields[i] = v
+    end
+    local note = text(daily, "GameFontHighlightSmall")
+    note:SetPoint("TOPLEFT", 9, -97)
+    note:SetWidth(CHART_W - 18)
+    note:SetWordWrap(true)
+    note:SetJustifyV("TOP")
     local range = text(content, "GameFontDisableSmall")
     range:SetPoint("TOPRIGHT", content, "TOPLEFT", x + CHART_W, y)
     range:SetJustifyH("RIGHT")
@@ -778,7 +824,8 @@ function U:BuildChart(content, x, y)
         sold:Hide()
         columns[i] = { frame = col, bar = bar, sold = sold }
     end
-    self.chart = { area = area, range = range, qtyMax = qtyMax, priceTop = priceTop, priceBottom = priceBottom,
+    self.chart = { tabs = tabs, daily = daily, fields = fields, note = note,
+        area = area, range = range, qtyMax = qtyMax, priceTop = priceTop, priceBottom = priceBottom,
         empty = empty, legend = legend, columns = columns, lines = {}, slot = slot }
 end
 
@@ -803,9 +850,50 @@ local function chartSpan(history, now)
     return from, now
 end
 
+-- The daily snapshot is an independent comparison, never a point on the scan chart.
+local GROUP_NAMES = { ["1"] = "PvP", ["2"] = "Normal", ["4"] = "RP", ["5"] = "RP-PvP" }
+local function marketName(key)
+    local region, group, side = key:match("^(%a+)%-(%d+)%-(%a+)$")
+    return region:upper() .. " " .. GROUP_NAMES[group] .. " " .. side:gsub("^%l", string.upper)
+end
+
+local function dailyNote(a, d)
+    if d.soldOut then return "Sold out on your last search. These figures predate that search." end
+    if d.sold == nil then return "Incomplete 24h coverage. Scan the AH to check the current price." end
+    if d.sold == 0 then return "No sales seen in 24h. The asking price may not be achievable." end
+    if not d.profitUnit then return "Visit a vendor or enter your cost to compare profit at the average paid." end
+    if d.profitUnit < 0 then return color(BAD, "The average paid was below your break-even price.") end
+    if a.listQty > d.sold then return "Your quantity exceeds estimated sales for the whole market in 24h." end
+    if a.price and a.price > d.average then return "Your price is above the estimated average paid in the last 24h." end
+    if d.price > d.average then return "The daily ask was higher than the estimated average paid." end
+    return "Profit includes your costs, the AH cut and expected lost deposits."
+end
+
 function U:RefreshChart(a)
     local c, now = self.chart, time()
     local history = a.history or {}
+    local d = a.daily
+    local show = d and (self.chartMode == "daily" or (not self.chartMode
+        and (#history < 2 or a.priceKind == "estimate" or self.app:Get("listSort") == "paid"))) or false
+    c.tabs.daily:SetShown(d ~= nil)
+    for key, tab in pairs(c.tabs) do
+        local active = (key == "daily") == show
+        tab.line:SetShown(active)
+        tab.label:SetTextColor(active and 1 or .62, active and .82 or .6, active and .2 or .56)
+    end
+    c.daily:SetShown(show)
+    c.area:SetShown(not show)
+    if show then
+        c.range:SetText(ago(d.age))
+        c.fields[1]:SetText(Money(d.price))
+        c.fields[2]:SetText(count(d.listed))
+        c.fields[3]:SetText(d.sold and count(d.sold) or "-")
+        c.fields[4]:SetText(Money(d.average))
+        c.fields[5]:SetText(Money(d.profitUnit, true, true))
+        c.note:SetText(dailyNote(a, d))
+        c.legend:SetText(marketName(d.key) .. " · auctionhouse.tk.gg")
+        return
+    end
     local from, to = chartSpan(history, now)
     local buckets = M.Buckets(history, from, to, CHART_BUCKETS, a.activity and a.activity.boughtAt)
     local maxQ, minP, maxP, points = 0, nil, nil, 0
@@ -959,6 +1047,7 @@ end
 function U:SetFilter(f) self.filter = f; self:RequestList() end
 
 function U:SetSort(value)
+    self.chartMode = nil
     local ok, err = self.app:Set("listSort", value)
     warn(self.app, ok, err)
     self:RequestList()
@@ -1174,7 +1263,7 @@ function U:RefreshList()
     end
     self:DrawRows()
     local where = ({ vendor = "vendor items", merchant = "from the last merchant", bags = "in your bags", all = "known items" })[self.filter]
-    self.count:SetText(#rows .. " " .. (where or "items") .. " · profit/unit")
+    self.count:SetText(sort == "paid" and "Profit/unit at avg paid" or (#rows .. " " .. (where or "items") .. " · profit/unit"))
     local done, total = P:QueueProgress()
     self.scanAllButton.label:SetText(done and ("Stop " .. done .. "/" .. total) or "Scan list")
     self.scanAllButton:SetEnabled(P.ahOpen and (done ~= nil or #rows > 0))
@@ -1279,7 +1368,12 @@ function U:RefreshDetail()
     inputs.price:Set(a.price)
     inputs.cost:Set(a.costOverride)
     local kind = ({ yours = "your price", undercut = "1c under the cheapest", market = "market price (" .. sourceLabel(a.market) .. ")" })[a.priceKind]
-    local priceNote = a.priceKind == "estimate" and "Daily estimate · scan or set a price to post" or kind or "type a price"
+    local priceNote = kind or "type a price"
+    if a.priceKind == "estimate" then
+        priceNote = a.price < a.daily.price and "Est. at avg paid" or "Est. at daily ask"
+    elseif not a.price and a.market and a.market.source == "daily" then
+        priceNote = a.daily.sold == 0 and "No sales · set a price" or "Scan or set a price"
+    end
     if a.ahead then priceNote = priceNote .. " · " .. (a.ahead == 0 and "sells first" or (count(a.ahead) .. " ahead")) end
     self.priceSub:SetText(priceNote)
     self:Caption(inputs.duration, U.DurationLabel(a.duration))

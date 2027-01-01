@@ -28,7 +28,11 @@ For the item you pick:
 
 The CurseForge download includes prices from [auctionhouse.tk.gg](https://auctionhouse.tk.gg/). Update through your add-on manager to get fresh data. You can check the estimated profit on a stack of vendor goods before your first scan.
 
-With **Market price source** set to **Automatic**, the add-on uses a daily price only when your scans and other sources have no price. **Daily ask** shows the cheapest listing at the snapshot time and its age. Estimates expire after 48 hours. Scan or enter your own price to post. Daily prices never feed the sniper, demand chart or scan history.
+Open **24h market** to see the snapshot age, lowest ask, units listed, estimated units sold and average paid per unit. Sales are inferred from changes between market snapshots. The average weights each unit equally. Use **My scans** for your own price and volume history.
+
+Sort by **At 24h avg paid** to see what you would earn per unit at that average, using your costs, auction cut and expected lost deposits. Compare your planned quantity with estimated sales across the entire market. You may sell only a fraction of that volume.
+
+With **Market price source** set to **Automatic**, manual prices, fresh scans and other add-ons take priority. A newer daily snapshot can replace a stale scan. The estimate uses the lower of the daily ask and average paid. Zero sales or incomplete coverage leaves the estimate blank. Daily data expires after 48 hours. Scan or enter your own price to post. Daily data never feeds the sniper or scan history.
 
 Under **Options → Prices → Daily commodity prices**, choose your ruleset if automatic detection fails, or select **Off**. Data covers US and EU faction and neutral markets for Normal, PvP, Roleplay and Roleplay PvP. The two Roleplay market assignments are inferred.
 

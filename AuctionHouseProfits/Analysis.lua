@@ -123,25 +123,6 @@ function A.Item(app, id, now)
     out.duration = (plan.duration == 1 or plan.duration == 2 or plan.duration == 3) and plan.duration
         or ahDuration(app) or app:Get("duration")
 
-    out.market = P:Resolve(id, info.link, app:Get("priceSource"), app:Get("scanFreshMinutes") * 60, now)
-    out.prices = P:All(id, info.link, now)
-    local scan = D:Scan(id)
-    out.levels = scan and scan.levels and #scan.levels > 0 and scan.levels or nil
-    out.levelsAge = out.levels and now - scan.time or nil
-    out.listed = scan and scan.qty
-
-    -- The price everything is evaluated at: yours, else 1c under the
-    -- cheapest other seller, else the market price.
-    local copper = ns.Post.CopperAllowed()
-    out.undercut = M.Undercut(out.levels, copper)
-    if M.Number(plan.price) and plan.price > 0 then
-        out.price, out.priceKind = plan.price, "yours"
-    elseif out.undercut then
-        out.price, out.priceKind = out.undercut, "undercut"
-    elseif out.market then
-        out.price, out.priceKind = out.market.price, "market"
-    end
-    out.ahead = out.price and out.levels and M.AheadAt(out.levels, out.price) or nil
     out.history = D:History(id)
     out.activity = M.Activity(out.history, now, 7)
     out.listQty = out.stackSize * out.stacks
@@ -165,13 +146,37 @@ function A.Item(app, id, now)
     end
     out.deposit = deposit
     out.venue = out.gameDepositVenue or P.venue or "faction"
-    -- Daily asks are estimates only. Never manufacture a scan or a seller.
-    if not out.market and app:Get("priceSource") == "auto" then
-        out.market = P:Estimate(id, app:Get("dailyGroup"), out.venue, now)
-        if out.market and not out.price then
-            out.price, out.priceKind = out.market.price, "estimate"
-        end
+    -- Keep the daily comparison visible even when a live scan sets the price.
+    local scan = D:Scan(id)
+    local scanAge = scan and now - scan.time
+    local mode, fresh = app:Get("priceSource"), app:Get("scanFreshMinutes") * 60
+    out.daily = P:Estimate(id, app:Get("dailyGroup"), out.venue, now)
+    out.prices = P:All(id, info.link, now)
+    out.market = P:Resolve(out.prices, mode, fresh, out.daily, scanAge)
+    -- Never turn yesterday's book into a suggested undercut of today's estimate.
+    local superseded = mode == "auto" and out.daily and scanAge and scanAge > fresh and scanAge > out.daily.age
+    if scan and not superseded then
+        out.levels = scan.levels and #scan.levels > 0 and scan.levels or nil
+        out.levelsAge = out.levels and scanAge
+        out.listed = scan.qty
     end
+    local copper = ns.Post.CopperAllowed()
+    out.undercut = M.Undercut(out.levels, copper)
+    if M.Number(plan.price) and plan.price > 0 then
+        out.price, out.priceKind = plan.price, "yours"
+    elseif out.undercut then
+        out.price, out.priceKind = out.undercut, "undercut"
+    elseif out.market and out.market.source == "daily" then
+        -- An ask alone is not evidence of a sale. Only estimate up to the
+        -- volume-weighted price paid, and keep the actual ask on display.
+        if out.daily.average then
+            out.price = math.min(out.daily.price, out.daily.average)
+            out.priceKind = "estimate"
+        end
+    elseif out.market then
+        out.price, out.priceKind = out.market.price, "market"
+    end
+    out.ahead = out.price and out.levels and M.AheadAt(out.levels, out.price) or nil
     -- The neutral AH is opt-in, unless that's where you're standing.
     out.showNeutral = app:Get("showNeutral") or (P.ahOpen and out.venue == "neutral")
     out.odds = M.Odds(app:Get("sellChance"), app:Get("maxListings"))
@@ -187,6 +192,9 @@ function A.Item(app, id, now)
             unsold = app:Get("unsold"), odds = out.odds, deposit = deposit, rules = rules }
     end
     out.plan = planFor(out.unitCost)
+    if out.daily and out.daily.average then
+        out.daily.profitUnit = M.Evaluate(out.plan, out.venue, out.daily.average, true).profitUnit
+    end
     local price = out.price
     out.positions = M.Positions(out.levels, out.plan, 13, copper)
     out.marketRows = M.MarketRows(out.levels, out.plan, price, out.listQty, 13, copper)
@@ -221,6 +229,7 @@ end
 -- is shown, else the faction AH.
 function A.BestVenue(a)
     if not a.faction or not a.price then return nil end
+    if a.priceKind == "estimate" then return a[a.venue] end
     if a.showNeutral and a.neutral.profitUnit > a.faction.profitUnit then return a.neutral end
     return a.faction
 end
@@ -253,7 +262,7 @@ function A.Summary(app, id, now)
     local best = a.best
     return { id = id, name = a.info.name, icon = a.info.icon, quality = a.info.quality, link = a.info.link,
         hasVendor = a.vendor ~= nil, unitCost = a.unitCost, market = a.price,
-        estimateAge = a.priceKind == "estimate" and a.market.age or nil,
+        daily = a.daily, estimated = a.priceKind == "estimate",
         profitUnit = best and best.profitUnit, margin = best and best.margin, npc = a.vendor and a.vendor.npc,
         activity = a.activity, perDay = a.perDay }
 end
@@ -297,6 +306,13 @@ local function ranked(tier, value)
 end
 local function profitable(r) return r.profitUnit ~= nil and r.profitUnit > 0 end
 local SORTS = {
+    -- Compare the same historical scenario for every item. Keep unpriced
+    -- items at the end instead of mixing live and historical profits.
+    paid = function(a, b)
+        local r = before(a.daily and a.daily.profitUnit, b.daily and b.daily.profitUnit)
+        if r ~= nil then return r end
+        return (a.name or "") < (b.name or "")
+    end,
     day = ranked(function(r)
         if r.perDay and r.perDay > 0 then return 1 end
         return profitable(r) and 2 or 3

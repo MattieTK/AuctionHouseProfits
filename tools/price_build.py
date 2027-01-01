@@ -60,7 +60,7 @@ def prepare(meta, daily, assets):
                     baseline=hashlib.sha256((DIST / previous).read_bytes()).hexdigest(),
                     oldest=min(h["time"] for h in houses.values()))
         (DIST / "release.json").write_text(json.dumps(meta) + "\n")
-        notes = (f"Updated {changed:,} commodity quotes, including new and removed listings, "
+        notes = (f"Updated {changed:,} commodity records (asks, supply and estimated sales) "
                  f"since {dt.datetime.strptime(day(baseline), '%Y%m%d').date()}. "
                  f"Uses the same add-on code as {tag}.\n\n")
     else:
@@ -76,9 +76,11 @@ def prepare(meta, daily, assets):
     lua = commodities.to_lua(houses)
     (ROOT / ADDON / "Commodities.lua").write_text(lua)
     count = sum(len(h["prices"]) for h in houses.values())
+    traded = sum(bool(q[2]) for h in houses.values() for q in h["prices"].values())
     date = dt.datetime.strptime(day(houses), "%Y%m%d").date()
     notes += (f"{date} UTC · {count:,} commodity prices across {len(houses)} US and EU auction houses "
-              "from auctionhouse.tk.gg. These are estimates for unscanned items. Scan or enter a price to post.\n")
+              f"from auctionhouse.tk.gg. {traded:,} have estimated sales in the last 24 hours. "
+              "Compare profit at the average paid in the 24h market tab. Scan or enter a price to post.\n")
     (DIST / "notes.md").write_text(notes)
     if daily or SEED not in assets:
         data = json.dumps(houses, sort_keys=True, separators=(",", ":")).encode()
