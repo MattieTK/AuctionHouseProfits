@@ -11,9 +11,20 @@ ns.SOURCE_CHOICES = {
     { value = "manual", label = "None (I set my own price)" },
 }
 
+local groups = {
+    { value = "auto", label = "Automatic" },
+    { value = "off", label = "Off" },
+    { value = "2", label = "Normal (PvE)" },
+    { value = "1", label = "PvP" },
+    { value = "4", label = "Roleplay" },
+    { value = "5", label = "Roleplay PvP" },
+}
+
 function ns.ConfigureSettings(app)
     local sources = {}
     for i, c in ipairs(ns.SOURCE_CHOICES) do sources[i] = c.value end
+    local groupValues = {}
+    for i, c in ipairs(groups) do groupValues[i] = c.value end
     app:Settings({
         savedVariables = { "AuctionHouseProfitsDB" },
         fields = {
@@ -34,6 +45,7 @@ function ns.ConfigureSettings(app)
             -- WoW Forever: no discount below Honored, one discount from Honored up.
             -- (0.2.0 briefly used Classic's 5/10/15/20 under other keys.)
             honoredPlusDiscount = { type = "number", default = 10, min = 0, max = 50, label = "Discount from Honored up (%)" },
+            dailyGroup = { type = "enum", default = "auto", values = groupValues, label = "Daily commodity prices" },
             priceSource = { type = "enum", default = "auto", values = sources, label = "Market price source" },
             scanFreshMinutes = { type = "integer", default = 120, min = 5, max = 1440, label = "AH scans count as fresh for (minutes)" },
             autoScan = { type = "boolean", default = true, label = "Scan the AH when I select an item" },
@@ -164,6 +176,8 @@ function ns.ConfigureOptions(app, SND)
             { id = "prices", label = "Prices", sections = {
                 { title = "Market price", controls = {
                     { type = "select", key = "priceSource", label = "Market price source", choices = ns.SOURCE_CHOICES },
+                    { type = "select", key = "dailyGroup", label = "Daily commodity prices", choices = groups,
+                      hint = "Estimates for unscanned items in Automatic mode. Choose your ruleset if detection fails." },
                     { type = "number", key = "scanFreshMinutes", label = "AH scans count as fresh for (minutes)" },
                     { type = "checkbox", key = "autoScan", label = "Scan the AH when I select an item" },
                     { type = "checkbox", key = "recordMerchants", label = "Record vendor prices when I visit merchants" },

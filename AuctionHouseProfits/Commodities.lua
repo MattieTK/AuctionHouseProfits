@@ -1,0 +1,3 @@
+-- The release build replaces this stub with prices from auctionhouse.tk.gg.
+local _, ns = ...
+ns.Commodities = {}

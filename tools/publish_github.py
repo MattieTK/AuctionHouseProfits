@@ -24,8 +24,11 @@ def main():
         raise ValueError("ZIP does not match the validated build")
     releases = json.loads(gh("api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases"))
     existing = next((r for page in releases for r in page if r["tag_name"] == tag), None)
+    seed = ROOT / "dist/prices.json.gz"
     if existing:
         names = {a["name"] for a in existing["assets"]}
+        if seed.exists() and seed.name not in names:
+            gh("release", "upload", tag, str(seed))
         if data["archive"] in names:
             with tempfile.TemporaryDirectory() as directory:
                 gh("release", "download", tag, "--pattern", data["archive"], "--dir", directory)
@@ -38,6 +41,8 @@ def main():
     else:
         args = ["release", "create", tag, str(archive), str(ROOT / "dist/SHA256SUMS"), "--verify-tag", "--draft",
                 "--title", f"Auction House Profits {tag}", "--notes-file", str(ROOT / "dist/notes.md")]
+        if seed.exists():
+            args.append(str(seed))
         if data["prerelease"]:
             args.append("--prerelease")
         gh(*args)

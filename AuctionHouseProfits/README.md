@@ -24,6 +24,14 @@ For the item you pick:
 - **Price ladder:** 150% down to 50% of your price, with both break-even points marked.
 - **Post:** lists your stack from your bags at your price and duration.
 
+## Daily commodity prices
+
+The CurseForge download includes prices from [auctionhouse.tk.gg](https://auctionhouse.tk.gg/). Update through your add-on manager to get fresh data. You can check the estimated profit on a stack of vendor goods before your first scan.
+
+With **Market price source** set to **Automatic**, the add-on uses a daily price only when your scans and other sources have no price. **Daily ask** shows the cheapest listing at the snapshot time and its age. Estimates expire after 48 hours. Scan or enter your own price to post. Daily prices never feed the sniper, demand chart or scan history.
+
+Under **Options → Prices → Daily commodity prices**, choose your ruleset if automatic detection fails, or select **Off**. Data covers US and EU faction and neutral markets for Normal, PvP, Roleplay and Roleplay PvP. The two Roleplay market assignments are inferred.
+
 ## Posting from the Auctions tab
 
 Select one of your items on Blizzard's **Auctions** tab and a strip appears in the item header:
@@ -78,7 +86,7 @@ For one stack of `n` items listed at price `p` each:
 - With a chance `c` that a listing sells and up to `M` listings, the stack sells with probability `1 − (1 − c)^M`. Every listing except the one that sells costs a deposit. Stacks that never sell are vendored, kept at cost, or written off; you choose which.
 - Profit = chance it sells × (`n·p` − cut) + chance it doesn't × leftover value − expected lost deposits − cost.
 
-There's also a web version of the calculator at https://auctionhouseprofits.tk.gg.
+Try the [web calculator](https://auctionhouse.tk.gg/calculator/).
 
 ## Notes
 
